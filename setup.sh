@@ -1,6 +1,6 @@
 #!/bin/bash
 # 一键配置脚本
-# 完成 Droid + Yunyi 集成的所有配置
+# 完成 Droid + Codex OAuth 集成的所有配置
 
 set -euo pipefail
 
@@ -49,17 +49,17 @@ trap on_err ERR
 clear 2>/dev/null || true
 echo ""
 echo -e "${BOLD}╔══════════════════════════════════════════════════════════════╗${NC}"
-echo -e "${BOLD}║     🚀 Droid + Yunyi 第三方集成 - 一键配置                   ║${NC}"
+echo -e "${BOLD}║     🚀 Droid + Codex OAuth 集成 - 一键配置                  ║${NC}"
 echo -e "${BOLD}╠══════════════════════════════════════════════════════════════╣${NC}"
-echo -e "${BOLD}║  让你的 Droid 使用第三方 AI 模型（如 gpt-5.2）               ║${NC}"
+echo -e "${BOLD}║  让你的 Droid 使用 Codex OAuth 模型（如 gpt-5.2）            ║${NC}"
 echo -e "${BOLD}╚══════════════════════════════════════════════════════════════╝${NC}"
 echo ""
 
 # 显示前置条件
 echo -e "${CYAN}📋 前置条件检查：${NC}"
 echo "   ├─ 已安装 Droid/Factory CLI"
-echo "   ├─ 已激活 yunyi 第三方 Codex 服务"
-echo "   └─ 凭证文件已存在: ~/.codex/config.toml 或 ~/.codex/auth.json"
+echo "   ├─ 可完成 Codex OAuth 登录"
+echo "   └─ 允许本地回调端口 1455"
 echo ""
 
 # 显示当前配置
@@ -72,7 +72,7 @@ echo ""
 # 显示即将执行的操作
 echo -e "${CYAN}⚙️  即将执行的操作：${NC}"
 echo "   1️⃣  检查 CLIProxyAPI 二进制文件"
-echo "   2️⃣  同步 yunyi 第三方凭证"
+echo "   2️⃣  执行 Codex OAuth 登录"
 echo "   3️⃣  配置 Droid 自定义模型"
 echo "   4️⃣  停止现有代理进程"
 echo "   5️⃣  启动 Cursor 兼容代理 (8317)"
@@ -89,7 +89,7 @@ fi
 log_success "CLIProxyAPI 已就绪"
 
 # 步骤 2: 同步凭证
-log_info "步骤 2/5: 同步第三方凭证..."
+log_info "步骤 2/5: 执行 Codex OAuth 登录..."
 chmod +x "$SCRIPT_DIR/sync-credentials.sh"
 "$SCRIPT_DIR/sync-credentials.sh"
 echo ""
@@ -110,13 +110,13 @@ cat > "$FACTORY_CONFIG" << 'EOF'
     "custom_models": [
         {
             "model": "gpt-5.2",
-            "base_url": "http://localtest.me:8317/v1",
+            "base_url": "http://127.0.0.1:8317/v1",
             "api_key": "dummy-not-used",
             "provider": "openai"
         },
         {
             "model": "gpt-5.2-codex",
-            "base_url": "http://localtest.me:8317/v1",
+            "base_url": "http://127.0.0.1:8317/v1",
             "api_key": "dummy-not-used",
             "provider": "openai"
         }
@@ -182,10 +182,10 @@ echo ""
 
 # API 配置详情
 echo -e "${CYAN}🔧 API 配置详情：${NC}"
-echo "   ├─ 代理地址:      http://localtest.me:8317"
-echo "   ├─ API 端点:      http://localtest.me:8317/v1/responses"
+echo "   ├─ 代理地址:      http://127.0.0.1:8317"
+echo "   ├─ API 端点:      http://127.0.0.1:8317/v1/responses"
 echo "   ├─ API 格式:      OpenAI 兼容格式"
-echo "   └─ 认证方式:      无需额外认证（已内置 yunyi token）"
+echo "   └─ 认证方式:      本地 OAuth 凭证（保存在 auth-dir）"
 echo ""
 
 # Droid 使用方法
@@ -200,18 +200,18 @@ echo -e "${CYAN}🔌 其他应用集成：${NC}"
 echo "   如需在其他工具中使用此 API，配置如下："
 echo ""
 echo "   # 环境变量方式"
-echo "   export OPENAI_API_BASE=http://localtest.me:8317/v1"
+echo "   export OPENAI_API_BASE=http://127.0.0.1:8317/v1"
 echo "   export OPENAI_API_KEY=dummy-not-used"
 echo ""
 echo "   # cURL 测试"
-echo "   curl http://localtest.me:8317/v1/models"
+echo "   curl http://127.0.0.1:8317/v1/models"
 echo ""
 
 # 配置文件位置
 echo -e "${CYAN}📁 关键配置文件：${NC}"
 echo "   ├─ Droid 模型配置:     ~/.factory/config.json"
 echo "   ├─ 代理配置:           $CONFIG_FILE"
-echo "   ├─ yunyi 凭证:         ~/.cli-proxy-api/codex-yunyi.json"
+echo "   ├─ Codex OAuth 凭证:  ~/.cli-proxy-api/*.json"
 echo "   ├─ 代理日志(上游):     $CLI_PROXY_DIR/proxy.log"
 echo "   └─ 代理日志(Cursor):   $CLI_PROXY_DIR/cursor-compat-proxy.log"
 echo ""

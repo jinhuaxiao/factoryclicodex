@@ -1,6 +1,6 @@
 #!/bin/bash
 # 集成验证脚本
-# 检查 Droid + Yunyi + CLIProxyAPI 集成状态
+# 检查 Droid + Codex OAuth + CLIProxyAPI 集成状态
 
 # 颜色定义
 RED='\033[0;31m'
@@ -18,42 +18,64 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 FAILURES=0
 
 echo "======================================"
-echo "  Droid + Yunyi 集成验证"
+echo "  Droid + Codex OAuth 集成验证"
 echo "======================================"
 echo ""
 
-# 1. 检查凭证来源
-echo "📋 检查凭证来源..."
+# 1. 检查 OAuth 凭证
+echo "📋 检查 OAuth 凭证..."
 echo "---"
 
-# 检查 ~/.codex/config.toml
-if [ -f "$HOME/.codex/config.toml" ]; then
-    TOKEN=$(grep -E "^experimental_bearer_token\s*=" "$HOME/.codex/config.toml" 2>/dev/null | sed 's/.*=\s*"\([^"]*\)".*/\1/' | head -1)
-    if [ -n "$TOKEN" ]; then
-        log_pass "~/.codex/config.toml 包含 experimental_bearer_token"
+AUTH_DIR="$HOME/.cli-proxy-api"
+AUTH_FILE=""
+
+if [ -d "$AUTH_DIR" ]; then
+    if command -v python3 &> /dev/null; then
+        AUTH_FILE=$(python3 - <<'PY'
+import glob
+import json
+import os
+import sys
+
+auth_dir = os.path.expanduser("~/.cli-proxy-api")
+paths = sorted(glob.glob(os.path.join(auth_dir, "*.json")))
+for path in paths:
+    basename = os.path.basename(path)
+    if basename.startswith("codex-"):
+        print(path)
+        sys.exit(0)
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+    except Exception:
+        continue
+    provider = str(data.get("provider", "")).lower()
+    if provider in ("codex", "openai"):
+        print(path)
+        sys.exit(0)
+    if data.get("id_token") and data.get("access_token") and data.get("email"):
+        print(path)
+        sys.exit(0)
+sys.exit(1)
+PY
+        ) || true
     else
-        log_warn "~/.codex/config.toml 存在但没有 experimental_bearer_token"
+        AUTH_FILE=$(ls "$AUTH_DIR"/codex-*.json 2>/dev/null | head -1 || true)
     fi
-else
-    log_warn "~/.codex/config.toml 不存在"
 fi
 
-# 检查 ~/.codex/auth.json
-if [ -f "$HOME/.codex/auth.json" ]; then
-    if grep -q "OPENAI_API_KEY" "$HOME/.codex/auth.json" 2>/dev/null; then
-        log_pass "~/.codex/auth.json 包含 OPENAI_API_KEY"
+if [ -n "$AUTH_FILE" ]; then
+    log_pass "OAuth 凭证存在: $AUTH_FILE"
+    if python3 -c "import json; json.load(open('$AUTH_FILE'))" 2>/dev/null; then
+        log_pass "OAuth 凭证 JSON 格式有效"
     else
-        log_warn "~/.codex/auth.json 存在但没有 OPENAI_API_KEY"
+        log_fail "OAuth 凭证 JSON 格式无效"
+        ((FAILURES++))
     fi
 else
-    log_warn "~/.codex/auth.json 不存在"
-fi
-
-# 检查环境变量
-if [ -n "$OPENAI_API_KEY" ] || [ -n "$CODEX_API_KEY" ]; then
-    log_pass "环境变量中存在 API Key"
-else
-    log_info "环境变量中没有 API Key（可选）"
+    log_fail "未检测到 OAuth 凭证文件 (auth-dir: $AUTH_DIR)"
+    log_info "运行 ./sync-credentials.sh 或 ./CLIProxyAPI/cli-proxy-api --codex-login"
+    ((FAILURES++))
 fi
 
 echo ""
@@ -61,31 +83,6 @@ echo ""
 # 2. 检查 CLIProxyAPI 配置
 echo "📋 检查 CLIProxyAPI..."
 echo "---"
-
-CLI_PROXY_TOKEN="$HOME/.cli-proxy-api/codex-yunyi.json"
-if [ -f "$CLI_PROXY_TOKEN" ]; then
-    log_pass "Token 文件存在: $CLI_PROXY_TOKEN"
-    
-    # 检查文件权限
-    PERMS=$(stat -f "%OLp" "$CLI_PROXY_TOKEN" 2>/dev/null || stat -c "%a" "$CLI_PROXY_TOKEN" 2>/dev/null)
-    if [ "$PERMS" = "600" ]; then
-        log_pass "Token 文件权限正确 (600)"
-    else
-        log_warn "Token 文件权限: $PERMS (建议 600)"
-    fi
-    
-    # 检查 JSON 格式
-    if python3 -c "import json; json.load(open('$CLI_PROXY_TOKEN'))" 2>/dev/null; then
-        log_pass "Token 文件 JSON 格式有效"
-    else
-        log_fail "Token 文件 JSON 格式无效"
-        ((FAILURES++))
-    fi
-else
-    log_fail "Token 文件不存在: $CLI_PROXY_TOKEN"
-    log_info "运行 ./sync-credentials.sh 创建"
-    ((FAILURES++))
-fi
 
 # 检查 CLIProxyAPI 进程
 if pgrep -f "cli-proxy-api" > /dev/null; then
@@ -145,10 +142,10 @@ if [ -f "$FACTORY_CONFIG" ]; then
         log_pass "配置了 $MODEL_COUNT 个自定义模型"
         
         # 检查是否指向本地代理
-        if grep -q "localhost:8317" "$FACTORY_CONFIG" 2>/dev/null; then
+        if grep -q "127.0.0.1:8317" "$FACTORY_CONFIG" 2>/dev/null; then
+            log_pass "模型配置指向本地代理 (127.0.0.1:8317)"
+        elif grep -q "localhost:8317" "$FACTORY_CONFIG" 2>/dev/null; then
             log_pass "模型配置指向本地代理 (localhost:8317)"
-        elif grep -q "yunyi.cfd" "$FACTORY_CONFIG" 2>/dev/null; then
-            log_warn "模型直接指向 yunyi.cfd（建议通过代理）"
         fi
     else
         log_warn "没有配置自定义模型"
